@@ -1,0 +1,183 @@
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+// UI要素の取得
+const penBtn = document.getElementById("penBtn");
+const eraseBtn = document.getElementById("eraseBtn");
+const colorPicker = document.getElementById("colorPicker");
+const currentModeSpan = document.getElementById("currentMode");
+
+// 描画色の管理
+let currentColor = colorPicker.value;
+
+// モード切り替えロジック
+penBtn.addEventListener("click", () => {
+    ctx.globalCompositeOperation = "source-over"; // これを追加
+    ctx.lineWidth = 8;
+    currentModeSpan.textContent = "ペン";
+    prevPoint = null; // モード切替時に前の点をリセット
+});
+
+eraseBtn.addEventListener("click", () => {
+    ctx.globalCompositeOperation = "destination-out"; // 消しゴムモード
+    ctx.lineWidth = 40; // 消しゴムのサイズを太くする
+    currentModeSpan.textContent = "消しゴム";
+    prevPoint = null; // モード切替時に前の点をリセット
+});
+
+colorPicker.addEventListener("input", (event) => {
+    currentColor = event.target.value;
+});
+
+document.addEventListener("keydown", (event) => {
+    if (event.key === "p") {
+        ctx.globalCompositeOperation = "source-over"; // ペンモード
+        ctx.lineWidth = 8;
+        currentModeSpan.textContent = "ペン";
+        prevPoint = null; // モード切替時に前の点をリセット
+    } else if (event.key === "e") {
+        ctx.globalCompositeOperation = "destination-out"; // 消しゴムモード
+        ctx.lineWidth = 40; // 消しゴムのサイズを太くする
+        currentModeSpan.textContent = "消しゴム";
+        prevPoint = null; // モード切替時に前の点をリセット
+    } else if (event.key === "a") {
+        ctx.clearRect(0, 0, canvas.width, canvas.height); // キャンバスをクリア
+        prevPoint = null; // クリア時に前の点をリセット
+    }
+});
+
+let emaPoint = {x:null, y:null};
+const alpha = 0.2;
+let prevPoint = null;
+
+// async function initCamera() {
+//     try {
+//         const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "user"}});
+//         video.srcObject = stream;
+//         await new Promise(resolve => video.onloadedmetadata = resolve);
+//     } catch (err) {
+//         alert("カメラにアクセスできません: " + err);
+//     }
+// }
+
+async function initCamera() {
+    try {
+        // 変更点: facingModeをリアカメラ（environment）に設定
+        const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: { exact: "environment" }}});
+        video.srcObject = stream;
+        await new Promise(resolve => video.onloadedmetadata = resolve);
+    } catch (err) {
+        alert("カメラにアクセスできません: " + err);
+        // 💡もしリアカメラのアクセスがブロックされた場合、フォールバックとしてフロントカメラを試すコードを追加しても良い
+        // 例外処理内で、再度 facingMode: "user" で試すロジックを追加
+    }
+}
+
+function drawLine(x, y) {
+    if (emaPoint.x === null) {
+        emaPoint.x = x;
+        emaPoint.y = y;
+    } else {
+        emaPoint.x = alpha * x + (1 - alpha) * emaPoint.x;
+        emaPoint.y = alpha * y + (1 - alpha) * emaPoint.y;
+    }
+
+    if (prevPoint) {
+        ctx.beginPath();
+        ctx.moveTo(prevPoint.x, prevPoint.y);
+        ctx.lineTo(emaPoint.x, emaPoint.y);
+        ctx.strokeStyle = currentColor;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+    }
+
+    prevPoint = {x: emaPoint.x, y: emaPoint.y};
+}
+
+// MediaPipe Hands
+const hands = new Hands({locateFile: (file) => {
+    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+}});
+
+hands.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence: 0.7
+});
+
+hands.onResults(results => {
+    // 背景を表示したい場合は下記コメントアウトを解除
+    // ctx.clearRect(0,0,canvas.width, canvas.height);
+    // ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    if(results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        results.multiHandLandmarks.forEach(landmarks => {
+            // 描画に使用する人差し指の先端の座標
+            let drawX = canvas.width - (landmarks[8].x * canvas.width);
+            const drawY = landmarks[8].y * canvas.height;
+
+            // ジェスチャー判定用の親指と中指の座標
+            const thumbTip = {
+                x: canvas.width - (landmarks[4].x * canvas.width),
+                y: landmarks[4].y * canvas.height
+            };
+            const middlePip = {
+                x: canvas.width - (landmarks[10].x * canvas.width),
+                y: landmarks[10].y * canvas.height
+            };
+
+            // 親指と中指の第一関節の距離を計算
+            const distance = Math.sqrt(
+                Math.pow(thumbTip.x - middlePip.x, 2) +
+                Math.pow(thumbTip.y - middlePip.y, 2)
+            );
+
+            // デバッグ用に距離をコンソールに出力
+            console.log('Distance:', distance);
+
+            // 距離のしきい値（この値は適宜調整してください）
+            const pinchThreshold = 75; // この値は適宜調整してください
+
+            // 距離がしきい値より小さい場合（指がくっついている場合）に描画
+            if (distance < pinchThreshold) {
+                drawLine(drawX, drawY);
+            } else {
+                // 指が離れている場合は、前の点をリセットして線を途切れさせる
+                prevPoint = null;
+            }
+        });
+    } else {
+        // 手が検出されなかった場合もリセット
+        prevPoint = null;
+    }
+});
+
+// const camera = new Camera(video, {
+//     onFrame: async () => { await hands.send({image: video}); },
+//     width: 640,
+//     height: 480
+// });
+// camera.start();
+
+// initCamera();
+
+// ... MediaPipe Handsの設定とonResultsコールバックの後の部分
+
+const camera = new Camera(video, {
+    onFrame: async () => { await hands.send({image: video}); },
+    width: 640,
+    height: 480
+});
+
+// initCameraが非同期（async/await）なので、
+// カメラのロードが完了してからcamera.start()を呼び出すように変更
+async function startApp() {
+    await initCamera(); // カメラが完全にロードされるのを待つ
+    camera.start();     // カメラがロードされてからMediaPipeの処理を開始
+}
+
+startApp();
+// 以前あった `initCamera();` と `camera.start();` は削除・置き換え

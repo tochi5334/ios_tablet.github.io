@@ -1,0 +1,29 @@
+body {
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh; /* 画面全体の高さを使用 */
+    margin: 0; /* デフォルトのマージンをリセット */
+}
+
+#toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px; /* 要素間のスペース */
+    margin-bottom: 10px;
+}
+
+#colorPicker {
+    height: 30px;
+    width: 50px;
+    border: 1px solid #ccc;
+    padding: 2px;
+}
+
+canvas {
+    border: 1px solid black;
+    touch-action: none;
+}
